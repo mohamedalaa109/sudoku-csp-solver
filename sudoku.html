@@ -1,0 +1,847 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Sudoku CSP Solver — Backtracking & Arc Consistency</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,400;0,9..144,600;0,9..144,800;1,9..144,400&family=JetBrains+Mono:wght@400;500;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg-0: #0b0d12;
+    --bg-1: #12151d;
+    --bg-2: #181c26;
+    --line: #252b39;
+    --line-2: #313847;
+    --ink: #e9ebf0;
+    --ink-dim: #9aa3b4;
+    --ink-faint: #5a6273;
+    --given: #e9ebf0;       /* pre-filled clue digits */
+    --solved: #6aa9ff;      /* digits placed by solver */
+    --user: #5dd4a4;        /* digits typed by user */
+    --error: #e85d5d;
+    --accent: #6aa9ff;
+    --accent-2: #b88aff;
+    --amber: #f4c75e;
+    --good: #5dd4a4;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body {
+    background: var(--bg-0);
+    color: var(--ink);
+    font-family: 'Inter', sans-serif;
+    font-size: 14px;
+    min-height: 100%;
+  }
+  body::before {
+    content: '';
+    position: fixed; inset: 0;
+    background:
+      radial-gradient(ellipse 70% 50% at 15% 0%, rgba(106,169,255,0.07) 0%, transparent 55%),
+      radial-gradient(ellipse 60% 50% at 95% 100%, rgba(184,138,255,0.06) 0%, transparent 55%);
+    pointer-events: none; z-index: 0;
+  }
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background-image:
+      linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px);
+    background-size: 44px 44px;
+    pointer-events: none; z-index: 0;
+  }
+
+  .app { position: relative; z-index: 1; max-width: 1360px; margin: 0 auto; padding: 32px 28px 48px; }
+
+  header.brand {
+    display: flex; align-items: baseline; gap: 16px; flex-wrap: wrap;
+    margin-bottom: 26px; padding-bottom: 18px; border-bottom: 1px solid var(--line);
+  }
+  .brand-mark { font-family: 'Fraunces', serif; font-weight: 800; font-size: 32px; letter-spacing: -0.02em; }
+  .brand-mark em { font-style: italic; font-weight: 400; color: var(--accent); }
+  .brand-tag { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-faint); letter-spacing: 0.08em; text-transform: uppercase; }
+  .brand-spacer { flex: 1; }
+  .brand-meta { font-family: 'JetBrains Mono', monospace; font-size: 11px; color: var(--ink-dim); }
+
+  .layout { display: grid; grid-template-columns: 300px 1fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 1180px) { .layout { grid-template-columns: 1fr 1fr; } .panel-controls { grid-column: 1 / -1; } }
+  @media (max-width: 780px)  { .layout { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: linear-gradient(180deg, var(--bg-1), var(--bg-2));
+    border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+  }
+  .panel-head {
+    padding: 14px 18px; border-bottom: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: center;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.12em;
+    color: var(--ink-dim); text-transform: uppercase;
+  }
+  .panel-head .dot { width: 6px; height: 6px; background: var(--accent); border-radius: 50%; box-shadow: 0 0 8px var(--accent); margin-right: 8px; display: inline-block; vertical-align: middle; }
+  .panel-body { padding: 18px; }
+
+  /* Controls */
+  .field { margin-bottom: 18px; }
+  .field-label { display: block; font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.1em; color: var(--ink-faint); text-transform: uppercase; margin-bottom: 8px; }
+
+  .mode-options, .algo-options { display: flex; flex-direction: column; gap: 6px; }
+  .opt {
+    cursor: pointer; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+    background: rgba(0,0,0,0.2); font-size: 13px; color: var(--ink-dim);
+    transition: all 0.15s ease; display: flex; align-items: center; gap: 10px;
+  }
+  .opt:hover { border-color: var(--line-2); color: var(--ink); }
+  .opt.active { background: rgba(106,169,255,0.08); border-color: var(--accent); color: var(--ink); }
+  .opt .tag { margin-left: auto; font-family: 'JetBrains Mono', monospace; font-size: 9px; color: var(--ink-faint); }
+  .opt.active .tag { color: var(--accent); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    width: 100%; padding: 11px 16px; border: 1px solid var(--line-2); border-radius: 8px;
+    background: linear-gradient(180deg, rgba(106,169,255,0.12), rgba(106,169,255,0.04));
+    color: var(--ink); font-family: 'Inter', sans-serif; font-size: 13px; font-weight: 600;
+    cursor: pointer; transition: all 0.15s ease; margin-bottom: 8px;
+  }
+  .btn:hover { background: linear-gradient(180deg, rgba(106,169,255,0.2), rgba(106,169,255,0.08)); border-color: var(--accent); }
+  .btn:active { transform: translateY(1px); }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .btn.secondary { background: transparent; border-color: var(--line); color: var(--ink-dim); }
+  .btn.secondary:hover { color: var(--ink); border-color: var(--line-2); }
+  .btn.amber { background: linear-gradient(180deg, rgba(244,199,94,0.14), rgba(244,199,94,0.05)); border-color: rgba(244,199,94,0.4); }
+  .btn.amber:hover { background: linear-gradient(180deg, rgba(244,199,94,0.24), rgba(244,199,94,0.1)); border-color: var(--amber); }
+
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .stat { padding: 10px 12px; background: var(--bg-1); }
+  .stat-label { font-family: 'JetBrains Mono', monospace; font-size: 9px; letter-spacing: 0.08em; color: var(--ink-faint); text-transform: uppercase; margin-bottom: 3px; }
+  .stat-value { font-family: 'Fraunces', serif; font-weight: 600; font-size: 18px; }
+
+  /* Board */
+  .panel-board .panel-body { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+  .status-bar {
+    width: 100%; display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px;
+    background: rgba(0,0,0,0.25); font-size: 13px;
+  }
+  .legend { display: flex; gap: 14px; font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--ink-faint); }
+  .legend span::before { content: '●'; margin-right: 4px; }
+  .legend .lg-given::before  { color: var(--given); }
+  .legend .lg-solved::before { color: var(--solved); }
+  .legend .lg-user::before   { color: var(--user); }
+
+  .sudoku {
+    display: grid;
+    grid-template-columns: repeat(9, 46px);
+    grid-template-rows: repeat(9, 46px);
+    background: var(--bg-0);
+    border: 2px solid var(--ink-faint);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  .scell {
+    background: var(--bg-1);
+    display: flex; align-items: center; justify-content: center;
+    font-family: 'Fraunces', serif; font-size: 22px; font-weight: 600;
+    line-height: 1;
+    color: var(--solved); cursor: pointer; position: relative;
+    transition: background 0.1s ease;
+    outline: none;
+    /* thin grid lines on every cell */
+    border-right: 1px solid var(--line);
+    border-bottom: 1px solid var(--line);
+    border-top: none; border-left: none;
+  }
+  /* remove the trailing lines on the last column/row (outer border covers those) */
+  .scell[data-c="8"] { border-right: none; }
+  .scell[data-r="8"] { border-bottom: none; }
+  /* thick separators between the 3x3 boxes */
+  .scell[data-c="2"], .scell[data-c="5"] { border-right: 2px solid var(--ink-faint); }
+  .scell[data-r="2"], .scell[data-r="5"] { border-bottom: 2px solid var(--ink-faint); }
+
+  .scell:hover { background: var(--bg-2); }
+  .scell.given  { color: var(--given); }
+  .scell.solved { color: var(--solved); }
+  .scell.user   { color: var(--user); }
+  .scell.error  { color: var(--error); background: rgba(232,93,93,0.12); }
+  .scell.flash  { animation: flash 0.4s ease; }
+  .scell.selected { background: rgba(106,169,255,0.18); box-shadow: inset 0 0 0 2px var(--accent); }
+  @keyframes flash { 0% { background: rgba(106,169,255,0.4); } 100% { background: var(--bg-1); } }
+
+  .scell input {
+    width: 100%; height: 100%; border: none; background: transparent;
+    text-align: center; font-family: 'Fraunces', serif; font-size: 22px; font-weight: 600;
+    color: var(--user); outline: none;
+  }
+
+  /* Domain mini-grid (candidate display) */
+  .scell .cands {
+    position: absolute; inset: 2px;
+    display: grid; grid-template-columns: repeat(3, 1fr); grid-template-rows: repeat(3, 1fr);
+    font-family: 'JetBrains Mono', monospace; font-size: 8px; color: var(--ink-faint);
+    pointer-events: none;
+  }
+  .scell .cands span { display: flex; align-items: center; justify-content: center; }
+
+  /* Number pad for interactive mode */
+  .numpad { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; width: 100%; }
+  .numbtn {
+    padding: 10px 0; border: 1px solid var(--line); border-radius: 6px;
+    background: rgba(0,0,0,0.2); color: var(--ink); font-family: 'Fraunces', serif;
+    font-size: 18px; font-weight: 600; cursor: pointer; transition: all 0.12s ease;
+  }
+  .numbtn:hover { background: rgba(106,169,255,0.12); border-color: var(--accent); }
+
+  .banner {
+    width: 100%; margin-top: 6px; padding: 12px 16px; border-radius: 10px; font-size: 13px;
+    display: none;
+  }
+  .banner.show { display: block; }
+  .banner.ok   { background: rgba(93,212,164,0.1); border: 1px solid rgba(93,212,164,0.4); color: var(--good); }
+  .banner.err  { background: rgba(232,93,93,0.1); border: 1px solid rgba(232,93,93,0.4); color: var(--error); }
+  .banner.info { background: rgba(106,169,255,0.08); border: 1px solid rgba(106,169,255,0.3); color: var(--ink); }
+
+  /* Arc-consistency / log panel */
+  .panel-trace { display: flex; flex-direction: column; }
+  .panel-trace .panel-body { padding: 0; display: flex; flex-direction: column; }
+  .trace-tabs { display: flex; border-bottom: 1px solid var(--line); }
+  .trace-tab {
+    flex: 1; padding: 10px; text-align: center; cursor: pointer;
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; letter-spacing: 0.06em;
+    text-transform: uppercase; color: var(--ink-faint); border-bottom: 2px solid transparent;
+    transition: all 0.15s ease;
+  }
+  .trace-tab:hover { color: var(--ink-dim); }
+  .trace-tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+  .trace-out {
+    flex: 1; overflow-y: auto; padding: 14px 16px;
+    font-family: 'JetBrains Mono', monospace; font-size: 11px; line-height: 1.6;
+    color: var(--ink-dim); white-space: pre-wrap; min-height: 460px; max-height: 640px;
+  }
+  .trace-out::-webkit-scrollbar { width: 8px; }
+  .trace-out::-webkit-scrollbar-track { background: var(--bg-1); }
+  .trace-out::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
+  .trace-out .hl { color: var(--accent); }
+  .trace-out .rm { color: var(--error); }
+  .trace-out .ok { color: var(--good); }
+  .trace-out .dim { color: var(--ink-faint); }
+
+  footer { margin-top: 30px; padding-top: 18px; border-top: 1px solid var(--line);
+    font-family: 'JetBrains Mono', monospace; font-size: 10px; color: var(--ink-faint); letter-spacing: 0.06em; }
+
+  .spinner { display: inline-block; width: 12px; height: 12px; border: 2px solid var(--ink-faint); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.8s linear infinite; vertical-align: middle; margin-right: 6px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="brand">
+    <div class="brand-mark">Sudoku <em>CSP</em></div>
+    <div class="brand-tag">// Backtracking · Arc Consistency</div>
+    <div class="brand-spacer"></div>
+    <div class="brand-meta">CCE · AI Course · Assignment 03</div>
+  </header>
+
+  <div class="layout">
+
+    <!-- LEFT: Controls -->
+    <div class="panel panel-controls">
+      <div class="panel-head"><span><span class="dot"></span>Controls</span></div>
+      <div class="panel-body">
+
+        <div class="field">
+          <label class="field-label">Mode</label>
+          <div class="mode-options" id="modeOptions">
+            <div class="opt active" data-mode="generate"><span>Mode 1 — Auto-solve</span><span class="tag">generate + solve</span></div>
+            <div class="opt" data-mode="input"><span>Mode 2 — Input puzzle</span><span class="tag">you type, AI solves</span></div>
+            <div class="opt" data-mode="play"><span>Bonus — Play yourself</span><span class="tag">live validation</span></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <label class="field-label">Solver algorithm</label>
+          <div class="algo-options" id="algoOptions">
+            <div class="opt active" data-algo="backtracking"><span>Backtracking</span><span class="tag">DFS + MRV</span></div>
+            <div class="opt" data-algo="arc"><span>Arc Consistency</span><span class="tag">AC-3</span></div>
+            <div class="opt" data-algo="hybrid"><span>AC-3 + Backtracking</span><span class="tag">fastest</span></div>
+          </div>
+        </div>
+
+        <div class="field" id="difficultyField">
+          <label class="field-label">Difficulty (Mode 1)</label>
+          <div class="algo-options" id="diffOptions">
+            <div class="opt" data-diff="35"><span>Easy</span><span class="tag">35 blanks</span></div>
+            <div class="opt active" data-diff="45"><span>Intermediate</span><span class="tag">45 blanks</span></div>
+            <div class="opt" data-diff="54"><span>Hard</span><span class="tag">54 blanks</span></div>
+          </div>
+        </div>
+
+        <div class="field">
+          <button class="btn amber" id="newBtn">⟳ &nbsp; New puzzle</button>
+          <button class="btn" id="solveBtn">▶ &nbsp; Solve</button>
+          <button class="btn secondary" id="validateBtn">✓ &nbsp; Validate input</button>
+          <button class="btn secondary" id="clearBtn">✕ &nbsp; Clear board</button>
+        </div>
+
+        <div class="field" style="margin-bottom:0">
+          <label class="field-label">Statistics</label>
+          <div class="stats">
+            <div class="stat"><div class="stat-label">Backtrack steps</div><div class="stat-value" id="statSteps" style="color:var(--solved)">—</div></div>
+            <div class="stat"><div class="stat-label">Solve time</div><div class="stat-value" id="statTime" style="color:var(--amber)">—</div></div>
+            <div class="stat"><div class="stat-label">AC-3 revisions</div><div class="stat-value" id="statRev" style="color:var(--accent-2)">—</div></div>
+            <div class="stat"><div class="stat-label">Blank cells</div><div class="stat-value" id="statBlanks" style="color:var(--user)">—</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CENTER: Board -->
+    <div class="panel panel-board">
+      <div class="panel-head"><span><span class="dot"></span>Board</span><span id="modeLabel">Mode 1</span></div>
+      <div class="panel-body">
+        <div class="status-bar">
+          <span id="statusText">Generating a puzzle…</span>
+          <div class="legend">
+            <span class="lg-given">given</span>
+            <span class="lg-solved">solved</span>
+            <span class="lg-user">you</span>
+          </div>
+        </div>
+
+        <div class="sudoku" id="sudoku"></div>
+
+        <div class="numpad" id="numpad" style="display:none">
+          <button class="numbtn" data-n="1">1</button>
+          <button class="numbtn" data-n="2">2</button>
+          <button class="numbtn" data-n="3">3</button>
+          <button class="numbtn" data-n="4">4</button>
+          <button class="numbtn" data-n="5">5</button>
+          <button class="numbtn" data-n="6">6</button>
+          <button class="numbtn" data-n="7">7</button>
+          <button class="numbtn" data-n="8">8</button>
+          <button class="numbtn" data-n="9">9</button>
+          <button class="numbtn" data-n="0">⌫</button>
+        </div>
+
+        <div class="banner" id="banner"></div>
+      </div>
+    </div>
+
+    <!-- RIGHT: Arc consistency trace -->
+    <div class="panel panel-trace">
+      <div class="panel-head"><span><span class="dot"></span>Arc Consistency Trace</span></div>
+      <div class="panel-body">
+        <div class="trace-tabs">
+          <div class="trace-tab active" data-tab="trace">AC-3 Log</div>
+          <div class="trace-tab" data-tab="domains">Domains</div>
+        </div>
+        <div class="trace-out" id="traceOut">// The arc-consistency log appears here.
+// Run the solver with "Arc Consistency" or
+// "AC-3 + Backtracking" to see each REVISE step:
+//   which cell's domain was reduced,
+//   which constraint caused it,
+//   and the new domain after reduction.
+
+Ready.
+</div>
+      </div>
+    </div>
+
+  </div>
+
+  <footer>Sudoku as a Constraint Satisfaction Problem · Variables = 81 cells · Domains = {1..9} · Constraints = row / column / box all-different</footer>
+</div>
+
+<script>
+/* ============================================================================
+ *  Sudoku CSP — single-file implementation
+ *  Variables : the 81 cells
+ *  Domains   : subsets of {1..9}
+ *  Constraints: each row, column, and 3x3 box must contain all-different digits
+ * ========================================================================== */
+
+const N = 9, BOX = 3, EMPTY = 0;
+
+/* ---- Board helpers ---- */
+const emptyBoard = () => Array.from({length:N}, () => Array(N).fill(EMPTY));
+const cloneBoard = b => b.map(r => r.slice());
+
+function isSafe(board, r, c, val) {
+  for (let i = 0; i < N; i++) {
+    if (board[r][i] === val) return false;
+    if (board[i][c] === val) return false;
+  }
+  const br = Math.floor(r/BOX)*BOX, bc = Math.floor(c/BOX)*BOX;
+  for (let i = 0; i < BOX; i++)
+    for (let j = 0; j < BOX; j++)
+      if (board[br+i][bc+j] === val) return false;
+  return true;
+}
+
+function boardIsValid(board) {
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      const v = board[r][c];
+      if (v === EMPTY) continue;
+      board[r][c] = EMPTY;
+      const ok = isSafe(board, r, c, v);
+      board[r][c] = v;
+      if (!ok) return false;
+    }
+  return true;
+}
+
+/* ---- Backtracking with MRV heuristic ---- */
+function findBestEmptyCell(board) {
+  let best = null, bestCount = 10;
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      if (board[r][c] !== EMPTY) continue;
+      let count = 0;
+      for (let v = 1; v <= N; v++) if (isSafe(board, r, c, v)) count++;
+      if (count < bestCount) { bestCount = count; best = [r,c]; if (count === 1) return best; }
+    }
+  return best;
+}
+
+function solveBacktracking(board, stats) {
+  const cell = findBestEmptyCell(board);
+  if (cell === null) return true;
+  const [r, c] = cell;
+  for (let v = 1; v <= N; v++) {
+    stats.steps++;
+    if (isSafe(board, r, c, v)) {
+      board[r][c] = v;
+      if (solveBacktracking(board, stats)) return true;
+      board[r][c] = EMPTY;
+    }
+  }
+  return false;
+}
+
+function countSolutions(board, limit) {
+  let count = 0;
+  (function rec() {
+    if (count >= limit) return;
+    const cell = findBestEmptyCell(board);
+    if (cell === null) { count++; return; }
+    const [r, c] = cell;
+    for (let v = 1; v <= N && count < limit; v++)
+      if (isSafe(board, r, c, v)) { board[r][c] = v; rec(); board[r][c] = EMPTY; }
+  })();
+  return count;
+}
+
+/* ---- AC-3 Arc Consistency ---- */
+function initDomains(board) {
+  const dom = [];
+  for (let r = 0; r < N; r++) {
+    dom.push([]);
+    for (let c = 0; c < N; c++)
+      dom[r].push(board[r][c] !== EMPTY ? new Set([board[r][c]]) : new Set([1,2,3,4,5,6,7,8,9]));
+  }
+  return dom;
+}
+function arePeers(r1,c1,r2,c2) {
+  if (r1===r2 && c1===c2) return false;
+  if (r1===r2 || c1===c2) return true;
+  return Math.floor(r1/BOX)===Math.floor(r2/BOX) && Math.floor(c1/BOX)===Math.floor(c2/BOX);
+}
+function buildArcs() {
+  const arcs = [];
+  for (let r1=0;r1<N;r1++) for (let c1=0;c1<N;c1++)
+    for (let r2=0;r2<N;r2++) for (let c2=0;c2<N;c2++)
+      if (arePeers(r1,c1,r2,c2)) arcs.push([r1,c1,r2,c2]);
+  return arcs;
+}
+function revise(dom, r1,c1,r2,c2) {
+  let revised = false;
+  const Di = dom[r1][c1], Dj = dom[r2][c2];
+  for (const x of Array.from(Di))
+    if (Dj.size === 1 && Dj.has(x)) { Di.delete(x); revised = true; }
+  return revised;
+}
+function ac3(dom, trace) {
+  const queue = buildArcs();
+  let revisions = 0;
+  while (queue.length) {
+    const [r1,c1,r2,c2] = queue.shift();
+    if (revise(dom, r1,c1,r2,c2)) {
+      revisions++;
+      if (trace) trace.push({from:[r1,c1], against:[r2,c2], dom:Array.from(dom[r1][c1])});
+      if (dom[r1][c1].size === 0) return {consistent:false, revisions};
+      for (let rk=0;rk<N;rk++) for (let ck=0;ck<N;ck++)
+        if (arePeers(rk,ck,r1,c1) && !(rk===r2&&ck===c2)) queue.push([rk,ck,r1,c1]);
+    }
+  }
+  return {consistent:true, revisions};
+}
+function solveWithArcConsistency(startBoard, trace) {
+  let board = cloneBoard(startBoard);
+  let totalRevisions = 0, passes = 0;
+  while (true) {
+    passes++;
+    const dom = initDomains(board);
+    const res = ac3(dom, trace);
+    totalRevisions += res.revisions;
+    if (!res.consistent) return {solved:false, board, totalRevisions, passes, dom};
+    let changed = false;
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++)
+      if (board[r][c]===EMPTY && dom[r][c].size===1) { board[r][c]=Array.from(dom[r][c])[0]; changed=true; }
+    if (!changed) return {solved: isFull(board), board, totalRevisions, passes, dom};
+  }
+}
+function isFull(board){ for(let r=0;r<N;r++)for(let c=0;c<N;c++)if(board[r][c]===EMPTY)return false; return true; }
+
+/* ---- Puzzle generation ---- */
+function shuffle(a){ for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]];} return a; }
+function fillFull(board) {
+  const cell = findBestEmptyCell(board);
+  if (cell === null) return true;
+  const [r,c] = cell;
+  for (const v of shuffle([1,2,3,4,5,6,7,8,9])) {
+    if (isSafe(board,r,c,v)) { board[r][c]=v; if (fillFull(board)) return true; board[r][c]=EMPTY; }
+  }
+  return false;
+}
+function generatePuzzle(cellsToRemove) {
+  const board = emptyBoard();
+  fillFull(board);
+  const solution = cloneBoard(board);
+  const positions = shuffle(Array.from({length:N*N},(_,i)=>[Math.floor(i/N),i%N]));
+  let removed = 0;
+  for (const [r,c] of positions) {
+    if (removed >= cellsToRemove) break;
+    const backup = board[r][c];
+    board[r][c] = EMPTY;
+    if (countSolutions(cloneBoard(board), 2) !== 1) board[r][c] = backup;
+    else removed++;
+  }
+  return { puzzle: board, solution };
+}
+
+/* ============================================================================
+ *  UI state & glue
+ * ========================================================================== */
+const $ = id => document.getElementById(id);
+let board = emptyBoard();          // current visible board
+let givenMask = emptyBoard();      // 1 where a cell is a given clue
+let solution = null;               // known solution (for play-mode checking)
+let mode = 'generate';
+let algo = 'backtracking';
+let difficulty = 45;
+let selected = null;               // [r,c] selected cell (play / input mode)
+
+/* ---- Build the grid DOM ---- */
+function buildGrid() {
+  const grid = $('sudoku');
+  grid.innerHTML = '';
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      const cell = document.createElement('div');
+      cell.className = 'scell';
+      cell.dataset.r = r; cell.dataset.c = c;
+      cell.addEventListener('click', () => onCellClick(r, c));
+      grid.appendChild(cell);
+    }
+}
+
+function render(flashCells) {
+  const grid = $('sudoku');
+  flashCells = flashCells || [];
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      const cell = grid.children[r*N + c];
+      const v = board[r][c];
+      cell.className = 'scell';
+      if (selected && selected[0]===r && selected[1]===c) cell.classList.add('selected');
+
+      if (v !== EMPTY) {
+        cell.textContent = v;
+        if (givenMask[r][c]) cell.classList.add('given');
+        else if (mode === 'play') cell.classList.add('user');
+        else cell.classList.add('solved');
+      } else {
+        cell.textContent = '';
+      }
+      if (flashCells.some(f => f[0]===r && f[1]===c)) cell.classList.add('flash');
+    }
+}
+
+function countBlanks() {
+  let n = 0;
+  for (let r=0;r<N;r++) for (let c=0;c<N;c++) if (board[r][c]===EMPTY) n++;
+  return n;
+}
+function updateStats(steps, time, rev) {
+  $('statSteps').textContent  = steps == null ? '—' : steps.toLocaleString();
+  $('statTime').textContent   = time  == null ? '—' : time.toFixed(1) + 'ms';
+  $('statRev').textContent    = rev   == null ? '—' : rev.toLocaleString();
+  $('statBlanks').textContent = countBlanks();
+}
+function setStatus(text, thinking) {
+  $('statusText').innerHTML = (thinking ? '<span class="spinner"></span>' : '') + text;
+}
+function showBanner(text, cls) { const b=$('banner'); b.className='banner show '+cls; b.textContent=text; }
+function hideBanner() { $('banner').className = 'banner'; }
+
+/* ---- Mode handling ---- */
+function applyMode() {
+  $('modeLabel').textContent = mode === 'generate' ? 'Mode 1' : mode === 'input' ? 'Mode 2' : 'Bonus';
+  $('numpad').style.display = (mode === 'play' || mode === 'input') ? 'grid' : 'none';
+  $('difficultyField').style.display = mode === 'generate' ? '' : 'none';
+  $('solveBtn').style.display = (mode === 'generate' || mode === 'input') ? '' : 'none';
+  $('validateBtn').style.display = mode === 'input' ? '' : 'none';
+  hideBanner();
+
+  if (mode === 'generate') {
+    newPuzzle();
+  } else if (mode === 'input') {
+    board = emptyBoard(); givenMask = emptyBoard(); solution = null; selected = [0,0];
+    setStatus('Type your puzzle — click a cell, then a number');
+    render(); updateStats(null,null,null);
+  } else { // play
+    newPlayGame();
+  }
+}
+
+function newPuzzle() {
+  setStatus('Generating a puzzle…', true);
+  hideBanner();
+  setTimeout(() => {
+    const { puzzle, solution: sol } = generatePuzzle(difficulty);
+    board = puzzle; solution = sol;
+    givenMask = emptyBoard();
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++) if (board[r][c]!==EMPTY) givenMask[r][c]=1;
+    selected = null;
+    render(); updateStats(null,null,null);
+    setStatus('Puzzle ready — press Solve to watch the AI');
+    $('traceOut').innerHTML = '// Puzzle generated. Press Solve.\n';
+  }, 30);
+}
+
+function newPlayGame() {
+  setStatus('Generating a puzzle to play…', true);
+  setTimeout(() => {
+    const { puzzle, solution: sol } = generatePuzzle(difficulty);
+    board = puzzle; solution = sol;
+    givenMask = emptyBoard();
+    for (let r=0;r<N;r++) for (let c=0;c<N;c++) if (board[r][c]!==EMPTY) givenMask[r][c]=1;
+    selected = [0,0];
+    render(); updateStats(null,null,null);
+    setStatus('Your turn — fill the blanks. Wrong entries turn red.');
+  }, 30);
+}
+
+function onCellClick(r, c) {
+  if (mode === 'generate') return;          // board is read-only in mode 1
+  if (givenMask[r][c]) return;              // can't edit clues
+  selected = [r, c];
+  render();
+}
+
+function placeNumber(n) {
+  if (!selected) return;
+  const [r, c] = selected;
+  if (givenMask[r][c]) return;
+  board[r][c] = n;                          // n=0 clears
+  // Live validation
+  if (mode === 'play' && n !== EMPTY) {
+    if (solution && solution[r][c] !== n) {
+      render();
+      $('sudoku').children[r*N+c].classList.add('error');
+      showBanner('That digit breaks the solution. Try another.', 'err');
+    } else {
+      render([[r,c]]);
+      hideBanner();
+      if (isFull(board) && boardIsValid(board)) {
+        showBanner('Solved! Every row, column, and box is complete. 🎉', 'ok');
+        setStatus('Completed correctly');
+      }
+    }
+  } else {
+    render();
+  }
+  updateStats(null,null,null);
+}
+
+/* ---- Solve button ---- */
+function doSolve() {
+  if (!boardIsValid(board)) {
+    showBanner('This board already violates Sudoku rules — cannot solve.', 'err');
+    return;
+  }
+  const work = cloneBoard(board);
+  const trace = [];
+  let steps = null, rev = null;
+  const t0 = performance.now();
+  let solvedBoard = null, ok = false;
+
+  if (algo === 'backtracking') {
+    const st = { steps: 0 };
+    ok = solveBacktracking(work, st);
+    steps = st.steps;
+    solvedBoard = work;
+  } else if (algo === 'arc') {
+    const res = solveWithArcConsistency(work, trace);
+    rev = res.totalRevisions;
+    solvedBoard = res.board;
+    ok = res.solved;
+  } else { // hybrid
+    const res = solveWithArcConsistency(work, trace);
+    rev = res.totalRevisions;
+    const st = { steps: 0 };
+    ok = solveBacktracking(res.board, st);
+    steps = st.steps;
+    solvedBoard = res.board;
+  }
+  const t1 = performance.now();
+
+  renderTrace(trace, algo);
+
+  if (ok) {
+    board = solvedBoard;
+    render();
+    updateStats(steps, t1 - t0, rev);
+    if (algo === 'arc' && !isFull(board)) {
+      showBanner('AC-3 reduced domains but could not finish alone. Use AC-3 + Backtracking.', 'info');
+      setStatus('Arc consistency applied (partial)');
+    } else {
+      showBanner('Solved successfully.', 'ok');
+      setStatus('Solved');
+    }
+  } else {
+    updateStats(steps, t1 - t0, rev);
+    showBanner('No solution exists for this board.', 'err');
+    setStatus('Unsolvable');
+  }
+}
+
+/* ---- Validate input (Mode 2) ---- */
+function doValidate() {
+  if (!boardIsValid(board)) {
+    showBanner('Invalid: the current entries already conflict (duplicate in a row, column, or box).', 'err');
+    return;
+  }
+  const test = cloneBoard(board);
+  const sols = countSolutions(test, 2);
+  if (sols === 0)      showBanner('Valid entries, but the puzzle has NO solution.', 'err');
+  else if (sols === 1) { showBanner('Valid and solvable — unique solution. Press Solve.', 'ok'); }
+  else                 showBanner('Valid and solvable, but has MULTIPLE solutions (not a proper puzzle).', 'info');
+}
+
+/* ---- Render the AC-3 trace ---- */
+function renderTrace(trace, algoUsed) {
+  const out = $('traceOut');
+  if (algoUsed === 'backtracking') {
+    out.innerHTML = '<span class="dim">// Backtracking (DFS) selected — no arc-consistency trace.</span>\n'
+      + '<span class="dim">// Switch to "Arc Consistency" or "AC-3 + Backtracking"</span>\n'
+      + '<span class="dim">// to see each REVISE step here.</span>\n';
+    return;
+  }
+  if (!trace.length) {
+    out.innerHTML = '<span class="dim">// No domain reductions were needed.</span>\n';
+    return;
+  }
+  const lines = [];
+  lines.push('<span class="hl">// AC-3 arc-consistency trace</span>');
+  lines.push('<span class="dim">// format: cell  --[constraint with peer]-->  new domain</span>');
+  lines.push('');
+  const shown = trace.slice(0, 400);   // cap for readability
+  for (const t of shown) {
+    const cell = `R${t.from[0]+1}C${t.from[1]+1}`;
+    const peer = `R${t.against[0]+1}C${t.against[1]+1}`;
+    const dom  = '{' + t.dom.join(',') + '}';
+    lines.push(`<span class="hl">${cell}</span> <span class="dim">--peer ${peer}--></span> <span class="rm">${dom}</span>`);
+  }
+  if (trace.length > shown.length)
+    lines.push(`<span class="dim">… and ${trace.length - shown.length} more revisions</span>`);
+  lines.push('');
+  lines.push(`<span class="ok">// total revisions: ${trace.length}</span>`);
+  out.innerHTML = lines.join('\n');
+}
+
+/* ---- Domains tab ---- */
+function showDomainsTab() {
+  const dom = initDomains(board);
+  solveWithArcConsistency(board, null); // (just to compute, we re-derive below)
+  // Recompute reduced domains for display
+  const work = cloneBoard(board);
+  const d = initDomains(work);
+  ac3(d, null);
+  const out = $('traceOut');
+  const lines = ['<span class="hl">// Reduced domains after AC-3</span>',
+                 '<span class="dim">// singleton {x} = forced value</span>', ''];
+  for (let r = 0; r < N; r++) {
+    let row = [];
+    for (let c = 0; c < N; c++) {
+      const vals = Array.from(d[r][c]).sort();
+      const s = vals.length === 1 ? `<span class="ok">${vals[0]}</span>` :
+                vals.length <= 3 ? `<span class="dim">{${vals.join('')}}</span>` :
+                `<span class="dim">·${vals.length}·</span>`;
+      row.push(s);
+    }
+    lines.push(row.join(' '));
+  }
+  out.innerHTML = lines.join('\n');
+}
+
+/* ---- Wire up controls ---- */
+document.querySelectorAll('#modeOptions .opt').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('#modeOptions .opt').forEach(e => e.classList.remove('active'));
+    el.classList.add('active'); mode = el.dataset.mode; applyMode();
+  });
+});
+document.querySelectorAll('#algoOptions .opt').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('#algoOptions .opt').forEach(e => e.classList.remove('active'));
+    el.classList.add('active'); algo = el.dataset.algo;
+  });
+});
+document.querySelectorAll('#diffOptions .opt').forEach(el => {
+  el.addEventListener('click', () => {
+    document.querySelectorAll('#diffOptions .opt').forEach(e => e.classList.remove('active'));
+    el.classList.add('active'); difficulty = parseInt(el.dataset.diff);
+  });
+});
+$('newBtn').addEventListener('click', () => { if (mode==='play') newPlayGame(); else if (mode==='generate') newPuzzle(); else applyMode(); });
+$('solveBtn').addEventListener('click', doSolve);
+$('validateBtn').addEventListener('click', doValidate);
+$('clearBtn').addEventListener('click', () => {
+  if (mode === 'input') { board = emptyBoard(); givenMask = emptyBoard(); }
+  else { for (let r=0;r<N;r++) for (let c=0;c<N;c++) if (!givenMask[r][c]) board[r][c]=EMPTY; }
+  hideBanner(); render(); updateStats(null,null,null);
+});
+document.querySelectorAll('.numbtn').forEach(b => {
+  b.addEventListener('click', () => placeNumber(parseInt(b.dataset.n)));
+});
+document.addEventListener('keydown', e => {
+  if (!selected) return;
+  if (e.key >= '1' && e.key <= '9') placeNumber(parseInt(e.key));
+  else if (e.key === 'Backspace' || e.key === '0' || e.key === 'Delete') placeNumber(0);
+  else if (e.key.startsWith('Arrow')) {
+    let [r,c] = selected;
+    if (e.key==='ArrowUp') r=Math.max(0,r-1);
+    if (e.key==='ArrowDown') r=Math.min(8,r+1);
+    if (e.key==='ArrowLeft') c=Math.max(0,c-1);
+    if (e.key==='ArrowRight') c=Math.min(8,c+1);
+    selected=[r,c]; render(); e.preventDefault();
+  }
+});
+document.querySelectorAll('.trace-tab').forEach(t => {
+  t.addEventListener('click', () => {
+    document.querySelectorAll('.trace-tab').forEach(x => x.classList.remove('active'));
+    t.classList.add('active');
+    if (t.dataset.tab === 'domains') showDomainsTab();
+    else $('traceOut').innerHTML = '// Run Solve to see the AC-3 log here.\n';
+  });
+});
+
+/* ---- Init ---- */
+buildGrid();
+applyMode();
+console.log('%c Sudoku CSP Solver ', 'background:#6aa9ff;color:#0b0d12;padding:4px 8px;font-weight:bold');
+</script>
+</body>
+</html>
